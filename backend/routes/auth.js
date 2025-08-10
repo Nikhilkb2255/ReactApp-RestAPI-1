@@ -44,6 +44,7 @@ router.post('/login', async (req, res) => {
     console.log("USERNAME", username, "PASSWORD", password);
 
     const user = await users.findOne({ username });
+    
     if (!user) return res.status(400).json({ error: 'Invalid credentials' });
 
     const isMatch = await bcrypt.compare(password, user.password);
