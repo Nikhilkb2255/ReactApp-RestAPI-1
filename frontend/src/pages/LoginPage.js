@@ -1,65 +1,149 @@
-import React, { useState, useContext } from 'react';
-import API from '../api';
-import AuthContext from '../context/AuthContext';
+import React, { useState, useContext, useEffect } from 'react';
+import { useMutation } from '@apollo/client';
+import { LOGIN } from '../graphql/auth';
 import { useNavigate } from 'react-router-dom';
+import { jwtDecode } from 'jwt-decode';
+import AuthContext from '../context/AuthContext';
 
 function LoginPage() {
-  const { login } = useContext(AuthContext);
   const navigate = useNavigate();
+  const { login, token, role, loading, clearAuth } = useContext(AuthContext);
+  const [form, setForm] = useState({ username: '', password: '' });
 
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState(null);
+  const [loginMutation] = useMutation(LOGIN, {
+    onCompleted: (data) => {
+      console.log("LOGIN RESULT:", data);
+      try {
+        const decoded = jwtDecode(data.login);
+        alert('Login successful');
+        login(data.login, decoded.role);
+        if (decoded.role === 'admin') {
+          navigate('/dashboard');
+        } else if (decoded.role === 'teacher') {
+          navigate('/teacher');
+        } else {
+          alert('Unknown role, staying on login page.');
+        }
+      } catch (err) {
+        console.error('Error decoding token:', err);
+        alert('Login failed: invalid token');
+      }
+    },
+    onError: (err) => {
+      console.error('Login error details:', err);
+      alert(`Login failed: ${err.message}`);
+    }
+  });
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setError(null);
-
-    try {
-      const res = await API.post('/auth/login', { username, password });
-      const token = res.data.token;
-
-      // Decode token payload (simple way)
-      const payload = JSON.parse(atob(token.split('.')[1]));
-      console.log('Decoded payload:', payload); // <-- Add this line
-      login(token, payload.role);
-
-      // Redirect based on role
-      const { role } = payload;
+  // Redirect if already logged in (only after loading is complete)
+  useEffect(() => {
+    if (!loading && token && role) {
       if (role === 'admin') {
-        navigate('/admin');
+        navigate('/dashboard');
       } else if (role === 'teacher') {
         navigate('/teacher');
-      } else {
-        // fallback or error
-        navigate('/login');
       }
-    } catch (err) {
-      setError(err.response?.data?.error || 'Login failed');
     }
+  }, [token, role, navigate, loading]);
+
+  // Show loading while checking authentication
+  if (loading) {
+    return (
+      <div style={{ 
+        display: 'flex', 
+        justifyContent: 'center', 
+        alignItems: 'center', 
+        minHeight: '100vh',
+        fontSize: '18px',
+        color: '#666'
+      }}>
+        Loading...
+      </div>
+    );
+  }
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    loginMutation({ variables: form });
   };
 
   return (
-    <div className="page-container">
-      <div className="content-wrapper">
-        <h2>Welcome Back</h2>
-        <form onSubmit={handleSubmit}>
+    <div style={{ 
+      display: 'flex', 
+      justifyContent: 'center', 
+      alignItems: 'center', 
+      minHeight: '100vh',
+      backgroundColor: '#f8f9fa'
+    }}>
+      <div style={{
+        backgroundColor: 'white',
+        padding: '40px',
+        borderRadius: '8px',
+        boxShadow: '0 4px 6px rgba(0,0,0,0.1)',
+        width: '100%',
+        maxWidth: '400px'
+      }}>
+        <h2 style={{ textAlign: 'center', marginBottom: '30px', color: '#333' }}>Login</h2>
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           <input
-            type="text"
             placeholder="Username"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            required
+            value={form.username}
+            onChange={e => setForm({ ...form, username: e.target.value })}
+            style={{
+              padding: '12px',
+              border: '1px solid #ddd',
+              borderRadius: '4px',
+              fontSize: '16px'
+            }}
           />
           <input
-            type="password"
             placeholder="Password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
+            type="password"
+            value={form.password}
+            onChange={e => setForm({ ...form, password: e.target.value })}
+            style={{
+              padding: '12px',
+              border: '1px solid #ddd',
+              borderRadius: '4px',
+              fontSize: '16px'
+            }}
           />
-          <button type="submit">Sign In</button>
-          {error && <div className="error-message">{error}</div>}
+          <button 
+            type="submit"
+            style={{
+              padding: '12px',
+              backgroundColor: '#007bff',
+              color: 'white',
+              border: 'none',
+              borderRadius: '4px',
+              cursor: 'pointer',
+              fontSize: '16px',
+              fontWeight: '500',
+              transition: 'background-color 0.2s'
+            }}
+            onMouseOver={(e) => e.target.style.backgroundColor = '#0056b3'}
+            onMouseOut={(e) => e.target.style.backgroundColor = '#007bff'}
+          >
+            Login
+          </button>
+          
+          {/* Debug button to clear authentication */}
+          <button 
+            type="button"
+            onClick={clearAuth}
+            style={{
+              padding: '8px',
+              backgroundColor: '#6c757d',
+              color: 'white',
+              border: 'none',
+              borderRadius: '4px',
+              cursor: 'pointer',
+              fontSize: '14px',
+              marginTop: '10px'
+            }}
+          >
+            Clear Auth Data
+          </button>
         </form>
       </div>
     </div>

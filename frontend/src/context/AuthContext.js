@@ -1,10 +1,43 @@
-import React, { createContext, useState } from 'react';
+import React, { createContext, useState, useEffect } from 'react';
+import { jwtDecode } from 'jwt-decode';
 
 const AuthContext = createContext();
 
 export function AuthProvider({ children }) {
-  const [token, setToken] = useState(localStorage.getItem('token'));
-  const [role, setRole] = useState(localStorage.getItem('role'));
+  const [token, setToken] = useState(null);
+  const [role, setRole] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  // Validate token on app startup
+  useEffect(() => {
+    const storedToken = localStorage.getItem('token');
+    const storedRole = localStorage.getItem('role');
+    
+    if (storedToken && storedRole) {
+      try {
+        // Check if token is expired
+        const decoded = jwtDecode(storedToken);
+        const currentTime = Date.now() / 1000;
+        
+        if (decoded.exp > currentTime) {
+          // Token is valid
+          setToken(storedToken);
+          setRole(storedRole);
+        } else {
+          // Token is expired, clear it
+          localStorage.removeItem('token');
+          localStorage.removeItem('role');
+        }
+      } catch (error) {
+        // Invalid token, clear it
+        console.error('Invalid token in localStorage:', error);
+        localStorage.removeItem('token');
+        localStorage.removeItem('role');
+      }
+    }
+    
+    setLoading(false);
+  }, []);
 
   const login = (token, role) => {
     setToken(token);
@@ -20,8 +53,15 @@ export function AuthProvider({ children }) {
     localStorage.removeItem('role');
   };
 
+  const clearAuth = () => {
+    setToken(null);
+    setRole(null);
+    localStorage.removeItem('token');
+    localStorage.removeItem('role');
+  };
+
   return (
-    <AuthContext.Provider value={{ token, role, login, logout }}>
+    <AuthContext.Provider value={{ token, role, login, logout, loading, clearAuth }}>
       {children}
     </AuthContext.Provider>
   );

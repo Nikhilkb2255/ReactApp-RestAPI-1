@@ -1,39 +1,69 @@
-console.log('Starting server...'); // Add this at the top
-
 const express = require('express');
+const { ApolloServer } = require('@apollo/server');
+const { expressMiddleware } = require('@apollo/server/express4');
 const cors = require('cors');
 const bodyParser = require('body-parser');
-const morgan = require('morgan'); // Add this line
+const jwt = require('jsonwebtoken');
+const morgan = require('morgan');
+
 const connectDB = require('./db/mongoClient');
+const typeDefs = require('./graphql/schema');
+const resolvers = require('./graphql/resolvers');
 const authRoutes = require('./routes/auth');
 
-const app = express();
-const PORT = 5000;
+const JWT_SECRET = process.env.JWT_SECRET || 'dev_secret_key';
+const PORT = process.env.PORT || 5000;
 
-// Middleware
-app.use(morgan('dev')); // Add this line
-app.use(cors());
-app.use(bodyParser.json());
-app.use('/api/auth', authRoutes);
+async function startServer() {
+  const app = express();
+  app.use(morgan('dev'));
+  app.use(cors({
+    origin: ['http://localhost:3000', 'http://frontend:3000'],
+    credentials: true
+  }));
+  app.use(bodyParser.json());
 
-const studentRoutes = require('./routes/students');
-const marksRoutes = require('./routes/marks');
+  // Connect to MongoDB
+  const { db, client } = await connectDB();
+  app.locals.db = db;
 
-app.use('/api/students', studentRoutes);
-app.use('/api/marks', marksRoutes);
+  // Create Apollo Server
+  const server = new ApolloServer({ typeDefs, resolvers });
+  await server.start();
 
-// Health check route
-app.get('/', (req, res) => {
-  res.send('✅ Student Marks API is running.');
-});
+  // Mount auth routes
+  app.use('/api', authRoutes);
 
-// Connect DB and start server
-connectDB().then(({ db }) => {
-  app.locals.db = db; // make db accessible via app.locals
+  // Attach Apollo middleware to /graphql
+  app.use(
+    '/graphql',
+    express.json(),
+    expressMiddleware(server, {
+      context: async ({ req }) => {
+        const authHeader = req.headers.authorization || '';
+        const token = authHeader.split(' ')[1] || '';
+        let user = null;
+        if (token) {
+          try {
+            user = jwt.verify(token, JWT_SECRET);
+          } catch (err) {
+            // invalid token -> user remains null
+          }
+        }
+        return { db, user };
+      }
+    })
+  );
+
+  // Simple health route
+  app.get('/', (req, res) => res.send('✅ GraphQL Student Marks API running'));
 
   app.listen(PORT, () => {
-    console.log(`🚀 Server is running at http://localhost:${PORT}`);
+    console.log(`🚀 Server running at http://localhost:${PORT}/graphql`);
   });
-}).catch(err => {
-  console.error('❌ Failed to connect to DB:', err);
+}
+
+startServer().catch(err => {
+  console.error('Failed to start server', err);
+  process.exit(1);
 });
